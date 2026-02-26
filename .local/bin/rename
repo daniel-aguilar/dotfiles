@@ -1,55 +1,175 @@
 #!/usr/bin/env python3
 
+import argparse
 import json
-import os
-from subprocess import run
-from sys import argv
+import re
+import shutil
+import subprocess
+import sys
+from functools import cached_property
+from pathlib import Path
+from typing import Any
 
 
-def main():
-    for filename in argv[1:]:
-        rename(filename)
+class RenameError(Exception):
+    """Base exception for all rename-related errors."""
+    pass
 
 
-def rename(filename):
-    File(filename).rename()
+def check_exiftool() -> None:
+    """Check if exiftool is available."""
+    if not shutil.which('exiftool'):
+        print("Error: exiftool not found. Please install it first.", file=sys.stderr)
+        sys.exit(1)
+
+
+def is_media_file(path: Path) -> bool:
+    """Check if file is a photo or video by extension."""
+    media_extensions = {'.jpg', '.jpeg', '.heic', '.mp4', '.mov', '.png'}
+    return path.suffix.lower() in media_extensions
+
+
+def get_files_to_process(inputs: list[str], recursive: bool = False) -> list[Path]:
+    """Collect files from inputs, handling directories."""
+    files: list[Path] = []
+    for item_str in inputs:
+        item = Path(item_str)
+        if item.is_dir():
+            if recursive:
+                # Recursively find all files, sort them, then filter by media extension
+                for path in sorted(item.rglob('*')):
+                    if path.is_file() and is_media_file(path):
+                        files.append(path)
+            else:
+                print(f"Error: '{item}' is a directory. Use --recursive to process.", file=sys.stderr)
+        elif item.is_file():
+            files.append(item)
+        else:
+            print(f"Error: '{item}' not found.", file=sys.stderr)
+    return files
 
 
 class File:
-    def __init__(self, filename):
-        self.filename = filename
-        self.meta = self.get_metadata()
-        self.type = self.get_type()
+    PREFIXES = {'image': 'IMG', 'video': 'VID'}
+    RENAMED_PATTERN = re.compile(r'^(IMG|VID)_\d{8}_\d{6}', re.IGNORECASE)
 
-    def get_metadata(self):
+    def __init__(self, path: Path):
+        self.path = path
+
+    @cached_property
+    def meta(self) -> dict[str, Any]:
+        """Get metadata from exiftool with error handling."""
         date_format = '%Y%m%d_%H%M%S'
-        exiftool = ['exiftool', '-j', '-d', date_format, self.filename]
-        proc = run(exiftool, capture_output=True, text=True, check=True)
-        # get single object from JSON array output
-        return json.loads(proc.stdout).pop()
+        exiftool = ['exiftool', '-j', '-d', date_format, str(self.path)]
+        try:
+            proc = subprocess.run(exiftool, capture_output=True, text=True, check=True)
+            return json.loads(proc.stdout).pop()
+        except subprocess.CalledProcessError as e:
+            raise RenameError(f"Failed to read metadata: {e}") from e
+        except (json.JSONDecodeError, IndexError) as e:
+            raise RenameError(f"Failed to parse metadata: {e}") from e
 
-    def get_type(self):
-        return self.meta['MIMEType'].split('/')[0]
+    @property
+    def type(self) -> str:
+        """Get file type from MIME type."""
+        mime_type: str = self.meta.get('MIMEType', '')
+        return mime_type.split('/')[0]
 
-    def rename(self):
-        new_name = self.get_new_name()
-        os.rename(self.filename, new_name)
+    def get_timestamp(self) -> str:
+        """Get timestamp from metadata, handling missing keys."""
+        try:
+            if self.type == 'video':
+                return self.meta['CreationDate']
+            return self.meta['CreateDate']
+        except KeyError as e:
+            raise RenameError(f"Missing metadata key: {e.args[0]}") from e
 
-    def get_new_name(self):
-        prefix = self.get_prefix()
+    def get_unique_new_name(self, used_names: set[Path]) -> Path:
+        """Generate unique filename with suffix counter if needed."""
+        prefix = self.PREFIXES.get(self.type, 'FILE')
         timestamp = self.get_timestamp()
-        ext = os.path.splitext(self.filename)[1]
-        return '{}_{}{}'.format(prefix, timestamp, ext.lower())
+        extension = self.path.suffix.lower()
 
-    def get_prefix(self):
-        prefixes = {'image': 'IMG', 'video': 'VID'}
-        return prefixes[self.type]
+        new_filename = f'{prefix}_{timestamp}{extension}'
+        full_path = self.path.parent / new_filename
 
-    def get_timestamp(self):
-        if self.type == 'video':
-            # QuickTime's actual CreateDate
-            return self.meta['CreationDate']
-        return self.meta['CreateDate']
+        counter = 1
+        while full_path in used_names or full_path.exists():
+            # Check if we're trying to rename a file to its own current name
+            if full_path == self.path:
+                break
+            new_filename = f'{prefix}_{timestamp}_{counter}{extension}'
+            full_path = self.path.parent / new_filename
+            counter += 1
+
+        return full_path
+
+    def is_already_renamed(self) -> bool:
+        """Check if file already matches the desired format."""
+        return bool(self.RENAMED_PATTERN.match(self.path.name))
+
+    def rename(self, dry_run: bool = False, new_name: Path | None = None) -> None:
+        """Rename file with error handling."""
+        if new_name is None:
+            new_name = self.get_unique_new_name(set())
+
+        if dry_run:
+            print(f"Dry run: {self.path} -> {new_name}")
+        else:
+            try:
+                self.path.rename(new_name)
+                print(f"Renamed: {self.path} -> {new_name}")
+            except OSError as e:
+                raise RenameError(f"Failed to rename: {e}") from e
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(
+        description='Rename media files based on EXIF metadata timestamps.'
+    )
+    parser.add_argument('files', nargs='+', help='Files or directories to process')
+    parser.add_argument(
+        '--recursive', '-r',
+        action='store_true',
+        help='Process directories recursively'
+    )
+    parser.add_argument(
+        '--dry-run',
+        action='store_true',
+        help='Preview changes without renaming files'
+    )
+    args = parser.parse_args()
+
+    # Check exiftool availability
+    check_exiftool()
+
+    # Collect files to process
+    files = get_files_to_process(args.files, recursive=args.recursive)
+
+    if not files:
+        print("No files to process.", file=sys.stderr)
+        sys.exit(1)
+
+    # Process each file, tracking used names to avoid collisions
+    used_names: set[Path] = set()
+    for path in files:
+        try:
+            file_obj = File(path)
+            if file_obj.is_already_renamed():
+                print(f"Skipping (already renamed): {path}")
+                continue
+
+            new_name = file_obj.get_unique_new_name(used_names)
+            used_names.add(new_name)
+
+            if new_name == path:
+                print(f"Skipping (name already correct): {path}")
+                continue
+
+            file_obj.rename(dry_run=args.dry_run, new_name=new_name)
+        except RenameError as e:
+            print(f"Error processing '{path}': {e}", file=sys.stderr)
+            continue
 
 
 if __name__ == '__main__':
