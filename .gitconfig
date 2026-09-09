@@ -3,9 +3,6 @@
 [core]
 	editor = vim
 	autocrlf = input
-[push]
-	default = current
-	followTags = true
 [pull]
 	rebase = true
 [alias]
@@ -13,7 +10,6 @@
 	fe = fetch
 	pl = pull
 	ps = push
-	rt = reset
 	co = checkout
 	cob = checkout -b
 	cc = commit
@@ -28,19 +24,12 @@
 	sa = stash apply
 	sp = stash pop
 	sd = stash drop
-	sbr = show-branch
 	reprune = remote prune origin
 	diffs = diff --staged
-	rs = restore
 	rtl = reset --soft HEAD^
 	wdiff = diff --word-diff
 	l = log
 	rl = reflog
-[filter "lfs"]
-	smudge = git-lfs smudge -- %f
-	process = git-lfs filter-process
-	required = true
-	clean = git-lfs clean -- %f
 [init]
 	defaultBranch = main
 [merge]
