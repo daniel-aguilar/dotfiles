@@ -6,30 +6,30 @@
 [pull]
 	rebase = true
 [alias]
-	st = status
-	fe = fetch
-	pl = pull
-	ps = push
+	br = branch
+	ca = commit --amend --reset-author
+	cc = commit
+	cl = clean
 	co = switch
 	cob = switch --create
-	cc = commit
-	ca = commit --amend --reset-author
 	cp = cherry-pick
-	cl = clean
-	rb = rebase
-	rv = revert
-	br = branch
-	ss = stash save --include-untracked
-	sl = stash list
-	sa = stash apply
-	sp = stash pop
-	sd = stash drop
-	reprune = remote prune origin
 	diffs = diff --staged
-	rtl = reset --soft HEAD^
-	wdiff = diff --word-diff
+	fe = fetch
 	l = log
+	pl = pull
+	ps = push
+	rb = rebase
+	reprune = remote prune origin
 	rl = reflog
+	rtl = reset --soft HEAD^
+	rv = revert
+	sa = stash apply
+	sd = stash drop
+	sl = stash list
+	sp = stash pop
+	ss = stash push --include-untracked
+	st = status
+	wdiff = diff --word-diff
 [init]
 	defaultBranch = main
 [merge]
