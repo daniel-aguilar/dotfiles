@@ -10,8 +10,8 @@
 	fe = fetch
 	pl = pull
 	ps = push
-	co = checkout
-	cob = checkout -b
+	co = switch
+	cob = switch --create
 	cc = commit
 	ca = commit --amend --reset-author
 	cp = cherry-pick
