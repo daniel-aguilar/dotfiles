@@ -19,7 +19,7 @@
 	rb = rebase
 	rv = revert
 	br = branch
-	ss = stash save -u
+	ss = stash save --include-untracked
 	sl = stash list
 	sa = stash apply
 	sp = stash pop
