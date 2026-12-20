@@ -5,6 +5,8 @@
 	autocrlf = input
 [pull]
 	rebase = true
+[push]
+	default = current
 [alias]
 	br = branch
 	ca = commit --amend --reset-author
