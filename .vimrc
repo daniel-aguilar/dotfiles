@@ -1,11 +1,16 @@
-set directory^=~/.vim/swp
-set backupdir^=~/.vim/bak
+set undofile
+set directory=~/.vim/swap//
+set backupdir=~/.vim/backup//
+set undodir=~/.vim/undo//
+for s:d in [&directory, &backupdir, &undodir]
+  call mkdir(expand(s:d), 'p', 0700)
+endfor
 
 syntax on
 set hidden
 set showcmd
 set autoread
-set backspace=2
+set backspace=indent,eol,start
 set laststatus=2
 set noshowmode
 set number
